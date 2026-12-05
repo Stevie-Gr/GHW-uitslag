@@ -4485,6 +4485,12 @@ function bouwWedstrijdDetail(w, d, onTerug, isSerie){
       vorigeRank=displayRank;
       return {...item,displayRank,manualRank:handmatig!=null,sharedRank:false,rankLabel:'',nulVangst};
     });
+    const lotTop=getNulLotingTop(w,d);
+    if(lotTop.length){
+      return enriched
+        .map(item=>item.afwezig?item:{...item,displayRank:getNulLotingPlaats(lotTop,item.naam||item.namen)})
+        .sort((a,b)=>(a.displayRank??999)-(b.displayRank??999));
+    }
     return enriched.map(item=>{
       if(item.afwezig||item.displayRank==null||item.nulVangst) return item;
       const sharedRank=enriched.some(other=>
@@ -4670,7 +4676,6 @@ function bouwWedstrijdDetail(w, d, onTerug, isSerie){
         <button class="btn btn-b" type="button" onclick="openUitslagImagePreview('${w.id}')">Maak uitslagafbeelding</button>
       </div>
     </div>
-    ${nulLotingHtml(w,d)}
     ${bouwUitslagPodiumHtml(podiumTop,vakWinnaars)}
     <div class="uitslag-kop">${lijnIcoon('trofee')}${vakken.length?'Uitslag per vak':'Volledige uitslag'}</div>
     ${vakHtml}`;
@@ -5794,18 +5799,18 @@ function buildShareRankedRows(rows, nulPlaats=null){
   });
 }
 
-// Afbeelding: lotingwinnaars (iedereen 0 gram) krijgen hun plek achter de naam.
+// Bij loting (iedereen 0 gram): winnaars op hun lotplek, alle anderen op de plek erna.
+function getNulLotingPlaats(top,naam){
+  const e=top.find(t=>t.naam===naam||t.naam.split(' & ').includes(naam));
+  return e?e.plek:top.length+1;
+}
 function getUitslagImageSections(w, d){
   const sections=bouwUitslagImageSections(w,d);
   const top=getNulLotingTop(w,d);
   if(!top.length) return sections;
-  const merk=naam=>{
-    const e=top.find(t=>t.naam.split(' & ').includes(naam)||t.naam===naam);
-    return e?`${naam} · loting: ${e.plek}e`:naam;
-  };
-  return sections.map(section=>({...section,rows:section.rows.map(row=>row.members
-    ?{...row,members:row.members.map(m=>({...m,naam:merk(m.naam)}))}
-    :{...row,naam:merk(row.naam)})}));
+  return sections.map(section=>({...section,rows:section.rows
+    .map(row=>({...row,place:getNulLotingPlaats(top,row.members?row.members[0]?.naam:row.naam)}))
+    .sort((a,b)=>a.place-b.place)}));
 }
 
 function bouwUitslagImageSections(w, d){
