@@ -3697,6 +3697,59 @@ function getMeestRecenteWedstrijd(d){
     })[0]||null;
 }
 
+// Iedereen 0 gram: de beheerder mag met loting plek 1-3 aanwijzen (veld lotPlek).
+// Alleen voor weergave; punten, rang en seriestand blijven gelijk.
+function getNulLotingTop(w,d){
+  if(!w) return [];
+  const uit=d.uitslagen.filter(u=>u.wedstrijdId===w.id&&!u.afwezig);
+  if(!uit.length||uit.some(u=>Number(u.gewicht)>0)) return [];
+  return [1,2,3].map(plek=>{
+    const leden=uit.filter(u=>u.lotPlek===plek);
+    if(!leden.length) return null;
+    return {plek,naam:leden.map(u=>vNaam(d.vissers.find(v=>v.id===u.visserId)||{})).join(' & ')};
+  }).filter(Boolean);
+}
+function nulLotingHtml(w,d){
+  const top=getNulLotingTop(w,d);
+  if(!top.length) return '';
+  return `<div class="card nul-loting" style="margin-bottom:12px">
+    <div class="uitslag-kop">${lijnIcoon('trofee')}Winnaars na loting</div>
+    ${top.map(e=>`<div style="display:flex;gap:10px;align-items:center;padding:4px 0"><div class="rank r${e.plek}">${e.plek}</div><strong>${escapeHtml(e.naam)}</strong></div>`).join('')}
+  </div>`;
+}
+
+// Invoer: alle deelnemers 0 gram?
+function isNulLotingInvoer(){
+  const rows=(invoerState.rows||[]).filter(r=>r.selected&&!r.afwezig);
+  return rows.length>0&&rows.every(r=>String(r.gewicht??'').trim()!==''&&parseFloat(r.gewicht)===0);
+}
+function getNulLotingKeuze(){
+  const entities=getLotingEntities();
+  if(!invoerState.nulLoting){
+    invoerState.nulLoting=[1,2,3].map(plek=>entities.find(e=>e.vids.some(vid=>invoerState.rows.find(r=>r.vid===vid)?.lotPlek===plek))?.entityKey||'');
+  }
+  return invoerState.nulLoting.map(key=>entities.some(e=>e.entityKey===key)?key:'');
+}
+function setNulLoting(index,key){
+  const keuze=getNulLotingKeuze().map(k=>k===key?'':k);
+  keuze[index]=key;
+  invoerState.nulLoting=keuze;
+  renderInvoerForm();
+}
+function renderNulLotingHtml(){
+  const keuze=getNulLotingKeuze();
+  const entities=getLotingEntities().sort((a,b)=>a.naam.localeCompare(b.naam,'nl'));
+  return `<div class="card" style="margin-bottom:12px">
+    <div class="stitle" style="margin-bottom:6px">Iedereen 0 gram</div>
+    <div class="sub" style="margin-bottom:12px">Geloot om een prijsje? Kies de winnaars. Leeg laten mag. Punten veranderen niet.</div>
+    ${keuze.map((gekozen,i)=>`<label class="lbl">Plek ${i+1}</label>
+      <select id="nul-loting-${i+1}" onchange="setNulLoting(${i},this.value)" style="margin-bottom:10px">
+        <option value="">-</option>
+        ${entities.map(e=>`<option value="${escapeHtmlAttr(e.entityKey)}" ${e.entityKey===gekozen?'selected':''}>${escapeHtml(e.naam)}</option>`).join('')}
+      </select>`).join('')}
+  </div>`;
+}
+
 function getWedstrijdTopDrieData(w,d){
   if(!w) return [];
   const comp=d.competities.find(c=>c.id===w.competitieId);
@@ -3883,7 +3936,7 @@ function renderWelcomeDashboard(){
         ${recentComp?.type==='serie'?`<br>Serie: ${escapeHtml(recentComp.naam)}`:''}
       </div>
       <div class="welcome-podium">
-        ${welcomePodiumHtml(recentTop3.map((entry,index)=>({rank:entry.displayRank||index+1,naam:entry.naam,gewicht:entry.gewicht})),'Nog geen uitslag beschikbaar voor deze wedstrijd.')}
+        ${getNulLotingTop(meestRecent,d).length?nulLotingHtml(meestRecent,d):welcomePodiumHtml(recentTop3.map((entry,index)=>({rank:entry.displayRank||index+1,naam:entry.naam,gewicht:entry.gewicht})),'Nog geen uitslag beschikbaar voor deze wedstrijd.')}
       </div>
       <div class="wh-links">
         <button class="wh-link" onclick="openWelcomeWedstrijd('${meestRecent.id}')">Volledige uitslag <span aria-hidden="true">→</span></button>
@@ -4096,7 +4149,10 @@ function renderLos(){
     // Vakken bepalen wat we tonen: vakwinnaars of top 3
     const vakken=normalizeVakken(w.vakken||[]);
     let podiumHtml='';
-    if(vakken.length>0){
+    const nulTop=getNulLotingTop(w,d);
+    if(nulTop.length){
+      podiumHtml=nulTop.map(e=>`<div style="font-size:13px;color:var(--text);padding:3px 0"><strong>${e.plek}.</strong> ${escapeHtml(e.naam)} <span style="color:var(--muted)">(loting)</span></div>`).join('');
+    } else if(vakken.length>0){
       // Per vak de winnaar tonen
       podiumHtml=vakken.map(vak=>{
         const vakUit=d.uitslagen.filter(u=>u.wedstrijdId===w.id&&!u.afwezig&&vak.vissers.includes(u.visserId));
@@ -4614,6 +4670,7 @@ function bouwWedstrijdDetail(w, d, onTerug, isSerie){
         <button class="btn btn-b" type="button" onclick="openUitslagImagePreview('${w.id}')">Maak uitslagafbeelding</button>
       </div>
     </div>
+    ${nulLotingHtml(w,d)}
     ${bouwUitslagPodiumHtml(podiumTop,vakWinnaars)}
     <div class="uitslag-kop">${lijnIcoon('trofee')}${vakken.length?'Uitslag per vak':'Volledige uitslag'}</div>
     ${vakHtml}`;
@@ -5737,7 +5794,21 @@ function buildShareRankedRows(rows, nulPlaats=null){
   });
 }
 
+// Afbeelding: lotingwinnaars (iedereen 0 gram) krijgen hun plek achter de naam.
 function getUitslagImageSections(w, d){
+  const sections=bouwUitslagImageSections(w,d);
+  const top=getNulLotingTop(w,d);
+  if(!top.length) return sections;
+  const merk=naam=>{
+    const e=top.find(t=>t.naam.split(' & ').includes(naam)||t.naam===naam);
+    return e?`${naam} · loting: ${e.plek}e`:naam;
+  };
+  return sections.map(section=>({...section,rows:section.rows.map(row=>row.members
+    ?{...row,members:row.members.map(m=>({...m,naam:merk(m.naam)}))}
+    :{...row,naam:merk(row.naam)})}));
+}
+
+function bouwUitslagImageSections(w, d){
   const uitActief=d.uitslagen.filter(u=>u.wedstrijdId===w.id && !u.afwezig);
   const vakken=normalizeVakken(w.vakken||[]);
   const nulPlaats=getNulVangstPlaats(w,d);
@@ -8902,7 +8973,8 @@ function openInvoer(wId, addToHistory=true){
         stek:ex?.stekNummer||'',
         gewicht:ex?String(ex.gewicht):'',
         koppelId:ex?.koppelId||vasteKoppelMap[v.id]||null,
-        rang:ex?.rang||null
+        rang:ex?.rang||null,
+        lotPlek:ex?.lotPlek||null
       };
     }),
     koppels:Object.keys(koppelMap).length
@@ -9009,6 +9081,13 @@ function opslaanUitslag(gaNaarResultaat=false){
       });
     });
   });
+  const lotPlekPerVisser={};
+  if(isNulLotingInvoer()){
+    const entities=getLotingEntities();
+    getNulLotingKeuze().filter(Boolean).forEach((key,i)=>{
+      (entities.find(e=>e.entityKey===key)?.vids||[]).forEach(vid=>{ lotPlekPerVisser[vid]=i+1; });
+    });
+  }
   w.gebruiktVakken=!!invoerState.gebruiktVakken;
   w.vakken=normalizeVakken(invoerState.vakken);
   const andere=d.uitslagen.filter(u=>u.wedstrijdId!==invoerState.wId);
@@ -9016,7 +9095,8 @@ function opslaanUitslag(gaNaarResultaat=false){
     ...invoerState.rows.filter(r=>r.selected).map(r=>({
       id:uid(),wedstrijdId:invoerState.wId,visserId:r.vid,
       stekNummer:r.stek,gewicht:parseFloat(r.gewicht)||0,
-      koppelId:r.koppelId||null,afwezig:false,rang:normalizeRangValue(r.rang)
+      koppelId:r.koppelId||null,afwezig:false,rang:normalizeRangValue(r.rang),
+      ...(lotPlekPerVisser[r.vid]?{lotPlek:lotPlekPerVisser[r.vid]}:{})
     })),
     ...invoerState.rows.filter(r=>r.afwezig).map(r=>({
       id:uid(),wedstrijdId:invoerState.wId,visserId:r.vid,
@@ -9388,7 +9468,7 @@ function scrollInvoerNaarBoven(){
 function gaVerderVanuitControle(){
   if(!controleIsGeldig()) return;
   const groepen=syncLotingGroups();
-  if(groepen.length){
+  if(groepen.length||isNulLotingInvoer()){
     invoerState.reviewMode=false;
     invoerState.lotingMode=true;
     renderInvoerForm();
@@ -9437,7 +9517,7 @@ function updateControleVeld(vid, veld, el){
 
 function werkControleKnopBij(){
   const knop=document.getElementById('opslaan-btn');
-  if(knop) knop.textContent=syncLotingGroups().length?'Naar loting →':'Upload uitslag';
+  if(knop) knop.textContent=(syncLotingGroups().length||isNulLotingInvoer())?'Naar loting →':'Upload uitslag';
   const err=document.getElementById('controle-err');
   if(err && !document.querySelector('#invoer-form .inv-controle-rij .is-fout')) err.style.display='none';
 }
@@ -9941,6 +10021,19 @@ function renderInvoerForm(){
     return;
   }
   const kopSub=[formatInvoerDatum(w.datum,true),w.water].filter(Boolean).map(escapeHtml).join(' · ');
+  if(s.lotingMode&&isNulLotingInvoer()){
+    document.getElementById('invoer-form').innerHTML=`
+      <div class="card inv-accent">
+        <div class="stitle" style="color:var(--g)">Loting</div>
+        <div class="inv-titel">${escapeHtml(w.naam)}</div>
+      </div>
+      ${renderNulLotingHtml()}
+      <div class="inv-balk">
+        <button class="btn btn-gh" onclick="terugNaarControleVanuitLoting()">← Controle</button>
+        <button class="btn btn-g" onclick="opslaanUitslag(true)" id="opslaan-btn">Upload uitslag</button>
+      </div>`;
+    return;
+  }
   if(s.lotingMode){
     document.getElementById('invoer-form').innerHTML=`
       <div class="card inv-accent">
@@ -9986,7 +10079,7 @@ function renderInvoerForm(){
       </div>
       <div class="inv-balk">
         <button class="btn btn-gh" onclick="invoerState.reviewMode=false; renderInvoerForm(); focusWaterkantZoek();">← Invoer</button>
-        <button class="btn btn-g" onclick="gaVerderVanuitControle()" id="opslaan-btn">${lotingGroups.length?'Naar loting →':'Upload uitslag'}</button>
+        <button class="btn btn-g" onclick="gaVerderVanuitControle()" id="opslaan-btn">${(lotingGroups.length||isNulLotingInvoer())?'Naar loting →':'Upload uitslag'}</button>
       </div>`;
     return;
   }
