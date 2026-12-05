@@ -25,9 +25,12 @@ const {chromium}=playwright;const path=require('path'),assert=require('node:asse
    img:JSON.stringify(getUitslagImageSections(getData().wedstrijden[0],getData()))}));
   assert.deepEqual(na.p,voor);
   assert.deepEqual(na.top.map(e=>e.naam),['Jan Vries','Johan Bos','Theo Dam']);
-  assert(na.img.includes('loting: 1e'));
+  assert.deepEqual(JSON.parse(na.img).flatMap(x=>x.rows.map(r=>r.place)),[1,2,3,4]);
   await page.evaluate(()=>{nav('los',false);showLosDetail('w',false);});
-  assert(/winnaars na loting/i.test(await page.locator('.nul-loting:visible').innerText()));
+  assert.deepEqual(await page.locator('#los .rank:visible, [id^=los] .rank:visible').allInnerTexts(),['1','2','3','4']);
+  if(process.env.SHOTS){await page.screenshot({path:process.env.SHOTS+'/scherm.png',fullPage:true});
+   await page.evaluate(()=>openUitslagImagePreview('w'));
+   const [dl]=await Promise.all([page.waitForEvent('download'),page.evaluate(()=>downloadUitslagImage())]);await dl.saveAs(process.env.SHOTS+'/beeld.png');}
   await page.evaluate(()=>{nav('welcome');renderWelcomeDashboard();});
   assert((await page.locator('.wh-uitslag').innerText()).includes('Theo Dam'));
   // gewicht boven 0: loting vervalt
