@@ -9133,6 +9133,8 @@ function opslaanUitslag(gaNaarResultaat=false){
       volgende.gebruiktVakken=true;
     }
   }
+  // "Upload uitslag" = definitief: de website toont dan geen "Voorlopige stand" meer.
+  if(gaNaarResultaat) w.definitief=true;
   saveData(d);
   const btn=document.getElementById('opslaan-btn');
   if(btn) btn.textContent='✓ Opgeslagen!';
