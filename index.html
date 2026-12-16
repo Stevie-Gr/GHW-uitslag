@@ -3685,7 +3685,53 @@ function getKanjerDeelnemerData(visserId,d){
 function serieStandNaam(serieId,d){
   d=d||getData();
   const gespeeld=d.wedstrijden.filter(w=>w.competitieId===serieId&&d.uitslagen.some(u=>u.wedstrijdId===w.id&&!u.afwezig)).length;
-  return gespeeld>=6?'Eindstand':'Tussenstand';
+  const totaal=d.competities.find(c=>c.id===serieId)?.wedstrijdenTotaal||6;
+  return gespeeld>=totaal?'Eindstand':'Tussenstand';
+}
+let serieAanpassenOpen=null;
+function toggleSerieAanpassen(serieId){
+  serieAanpassenOpen=serieAanpassenOpen===serieId?null:serieId;
+  renderSerieTab(serieId,currentScreen.tab||'uitslagen',false);
+}
+function saveSerieAanpassen(serieId){
+  if(!isAdmin)return;
+  const totaal=Number(document.getElementById('serie-edit-totaal').value);
+  const beste=Number(document.getElementById('serie-edit-beste').value);
+  const err=document.getElementById('serie-edit-err');
+  const d=getData();
+  const s=d.competities.find(c=>c.id===serieId&&c.type==='serie');
+  if(!s)return;
+  const gevist=d.wedstrijden.filter(w=>w.competitieId===serieId&&d.uitslagen.some(u=>u.wedstrijdId===w.id&&!u.afwezig)).length;
+  let fout='';
+  if(!Number.isInteger(totaal)||totaal<1||totaal>30) fout='Vul het aantal wedstrijden in (1 t/m 30).';
+  else if(totaal<gevist) fout=`Er zijn al ${gevist} wedstrijden gevist. Het aantal kan niet lager.`;
+  else if(!Number.isInteger(beste)||beste<1||beste>totaal) fout=`Beste X moet tussen 1 en ${totaal} liggen.`;
+  if(fout){err.textContent=fout;err.style.display='block';return;}
+  s.wedstrijdenTotaal=totaal;
+  s.telBeste=beste;
+  saveData(d);
+  serieAanpassenOpen=null;
+  renderSerieTab(serieId,currentScreen.tab||'uitslagen',false);
+  showAppNotice('Serie aangepast.');
+}
+function serieAanpassenHtml(s){
+  if(!isAdmin)return '';
+  if(serieAanpassenOpen!==s.id)
+    return `<button class="btn btn-gh btn-sm" type="button" style="margin-top:12px;min-height:44px" onclick="toggleSerieAanpassen('${s.id}')">Serie aanpassen</button>`;
+  return `<div style="margin-top:14px">
+    <div class="frow">
+      <div class="fg"><label class="lbl" for="serie-edit-totaal">Aantal wedstrijden</label>
+        <input id="serie-edit-totaal" type="number" inputmode="numeric" min="1" max="30" value="${s.wedstrijdenTotaal||6}"></div>
+      <div class="fg"><label class="lbl" for="serie-edit-beste">Beste X tellen</label>
+        <input id="serie-edit-beste" type="number" inputmode="numeric" min="1" max="30" value="${s.telBeste||4}"></div>
+    </div>
+    <div class="sub" style="margin:8px 0">Minder dan ‘beste X’ gevist = geen eindprijs. Na het laatste aantal wedstrijden wordt de stand de Eindstand.</div>
+    <div id="serie-edit-err" role="alert" style="display:none;color:var(--danger);font-size:13px;margin-bottom:8px"></div>
+    <div style="display:flex;gap:8px">
+      <button class="btn btn-g" type="button" style="min-height:44px" onclick="saveSerieAanpassen('${s.id}')">Opslaan</button>
+      <button class="btn btn-gh" type="button" style="min-height:44px" onclick="toggleSerieAanpassen('${s.id}')">Annuleren</button>
+    </div>
+  </div>`;
 }
 function getMeestRecenteWedstrijd(d){
   return [...d.wedstrijden]
@@ -4294,6 +4340,7 @@ function renderSerieTab(serieId, tab, addToHistory=true){
         <span>${lijnIcoon('lijst')}${weds.length} wedstrijden</span>
         <span>${lijnIcoon('doel')}Beste ${s.telBeste} tellen</span>
       </div>
+      ${serieAanpassenHtml(s)}
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px">
       <button class="btn ${tab==='uitslagen'?'btn-g':'btn-gh'}" onclick="renderSerieTab('${serieId}','uitslagen')" style="flex:1 1 140px;padding:12px 18px;min-height:44px;font-size:14px">Uitslagen</button>
@@ -4376,7 +4423,9 @@ function renderSerieTab(serieId, tab, addToHistory=true){
         </th>
         <th class="r" style="font-size:10px;color:var(--muted)">kg</th>`).join('');
 
+      const nogTeGaan=s.wedstrijdenTotaal?Math.max(0,s.wedstrijdenTotaal-gevistenWeds.length):null;
       const rows=stand.map((v,i)=>{
+        const geenPrijs=isAdmin&&nogTeGaan!==null&&v.deelnames+nogTeGaan<s.telBeste;
         const rc=i===0?'r1':i===1?'r2':i===2?'r3':'rx';
         const wedPts=gevistenWeds.map(w=>{
           const p=v.puntenPerWed[w.id];
@@ -4393,7 +4442,7 @@ function renderSerieTab(serieId, tab, addToHistory=true){
         }).join('');
         return`<tr>
           <td><div class="rank ${rc}">${i+1}</div></td>
-          <td style="font-weight:600;font-size:14px">${v.naam}</td>
+          <td style="font-weight:600;font-size:14px">${v.naam}${geenPrijs?'<div class="geen-prijs" style="font-size:11px;font-weight:600;color:var(--danger)">geen prijs</div>':''}</td>
           <td class="r tg" style="font-size:16px;font-weight:700">${v.totaal} pt</td>
           <td class="r" style="color:var(--g);font-size:13px">${kg(v.besteGewicht)} kg</td>
           ${wedPts}
