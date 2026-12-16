@@ -13,9 +13,9 @@ const out=path.join(os.tmpdir(),'hsv-finance-test');fs.mkdirSync(out,{recursive:
  assert(await page.getByText('Wedstrijd van vandaag').isVisible());
  await page.locator('#nav-finance').click();await page.locator('#fin-year').fill('2026');await page.locator('#fin-year').dispatchEvent('change');const click=a=>page.locator('#pv-finance [data-fin="'+a+'"]').first().click();
  // Budget and plan upload.
- await click('budget');await page.locator('#fin-budget').fill('2435');await page.locator('#fin-carry').fill('0');await page.locator('#fin-budget-form button').click();
+ await click('budget');await page.locator('#fin-budget').fill('1000');await page.locator('#fin-carry').fill('0');await page.locator('#fin-budget-form button').click();
  await click('import');await page.locator('#fin-import-file').setInputFiles(fixture);await page.getByText('Controleer de verschillen').waitFor();await click('apply-import');
- let s=await page.evaluate(()=>Finance.summary());assert.equal(s.start,243500);assert.equal(s.planned,3000+20000);assert.equal(s.over,243500-23000);
+ let s=await page.evaluate(()=>Finance.summary());assert.equal(s.start,100000);assert.equal(s.planned,3000+20000);assert.equal(s.over,100000-23000);
  assert(await page.locator('.fin-summary').isVisible());assert.equal(await page.locator('.fin-row').count(),2);assert.equal(await page.locator('.fin-open').count(),0);
  // Start the couple match from the agenda entry, enter two couples + a lone fisher, everyone counts as paid.
  await page.evaluate(()=>{const d=getData();d.vissers=[{id:'a',voornaam:'An',achternaam:'A'},{id:'b',voornaam:'Bo',achternaam:'B'},{id:'c',voornaam:'Cas',achternaam:'C',aow:true}];saveData(d);const r=d.roosterItems[0];maakWedstrijdVanRoosterItem(r.id);const dd=getData();const w=dd.wedstrijden[0];dd.uitslagen=[{id:'u1',wedstrijdId:w.id,visserId:'a',koppelId:'K1',gewicht:100},{id:'u2',wedstrijdId:w.id,visserId:'b',koppelId:'K1',gewicht:200},{id:'u3',wedstrijdId:w.id,visserId:'c',koppelId:null,gewicht:300}];saveData(dd);nav('invoer');openInvoer(w.id);});

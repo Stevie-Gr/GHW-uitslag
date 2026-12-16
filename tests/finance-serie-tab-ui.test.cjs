@@ -23,7 +23,7 @@ const nl=t=>String(t).replace(/\u00a0/g,' ').replace(/\s+/g,' ');
    window.__db={serie_tarief:[{serie_id:'s1',club:4000,fee:1050,fee_aow:900,loose_fee:350,loose_fee_aow:300,loose_payout:null}],serie_deelname:[],serie_los_betaald:[],serie_opgave:[]};window.__fail=false;window.__calls=0;
    const key={serie_tarief:['serie_id'],serie_deelname:['serie_id','visser_id'],serie_los_betaald:['serie_id','wedstrijd_id','visser_id'],serie_opgave:['serie_id','visser_id']};
    window.__rt=[];
-   cloudClient={auth:{onAuthStateChange(){}},channel(){const c={on(_e,_f,cb){window.__rt.push(cb);return c;},subscribe(){return c;}};return c;},removeChannel(){window.__rtGone=true;},from(t){
+   cloudClient={auth:{onAuthStateChange(){}},channel(){const c={on(_e,_f,cb){window.__rt.push(cb);return c;},subscribe(){return c;}};return c;},removeChannel(){window.__rtGone=true;},from(t){if(t==='visser_aow')return {select:()=>Promise.resolve({data:[{visser_id:'c'}],error:null})};
     const rows=()=>window.__db[t],ok=()=>window.__fail?{error:{message:'nep-fout'}}:{error:null};
     return {
      select(){return {eq:(c,v)=>Promise.resolve({data:rows().filter(r=>r[c]===v),error:null})};},

@@ -1,4 +1,4 @@
-const assert=require('node:assert/strict'),ExcelJS=require('../lib/exceljs.min.js'),P=require('../lib/finance-plan.js'),C=require('../lib/finance-series.js'),W=require('../lib/finance-waters.js');require('../lib/finance-begroting-2026.js');
+const assert=require('node:assert/strict'),ExcelJS=require('../lib/exceljs.min.js'),P=require('../lib/finance-plan.js'),C=require('../lib/finance-series.js'),W=require('../lib/finance-waters.js');const P0=require('../lib/finance-plan.js');P0.hints[2026]=require('./fixtures/begroting-test.cjs');
 const empty=()=>({roosterItems:[],wedstrijden:[],competities:[],uitslagen:[]});
 const row=(form,name,serie,date,water,loc,g,s,e,b,f,sf,aow,laow)=>[form,name,serie,date,null,water,loc,g,s,e,null,b,f,sf,aow,laow];
 const clear=(ws,from=8,to=60)=>{for(let n=from;n<=to;n++)ws.getRow(n).values=[];};
@@ -7,7 +7,7 @@ const reload=async wb=>{const again=new ExcelJS.Workbook();await again.xlsx.load
 (async()=>{
 // Download: two sheets, budget cells, hidden link column, 2026 hints appended on an empty year.
 let d=empty(),wb=await P.workbook(ExcelJS,d,2026),ws=wb.getWorksheet('Jaarplanning');
-assert.deepEqual(wb.worksheets.map(w=>w.name),['Jaarplanning','Viswateren']);assert.equal(ws.getCell('B2').value,2026);assert.equal(ws.getCell('D2').value,2435);assert.equal(ws.getColumn(18).hidden,true);assert.equal(ws.getCell('Q7').value,'Uitbetaald / uitgegeven');assert.equal(ws.getCell('P7').value,'Inleg los AOW');
+assert.deepEqual(wb.worksheets.map(w=>w.name),['Jaarplanning','Viswateren']);assert.equal(ws.getCell('B2').value,2026);assert.equal(ws.getCell('D2').value,1000);assert.equal(ws.getColumn(18).hidden,true);assert.equal(ws.getCell('Q7').value,'Uitbetaald / uitgegeven');assert.equal(ws.getCell('P7').value,'Inleg los AOW');
 assert.equal(ws.actualRowCount-7,P.hints[2026].length-1);assert.deepEqual(ws.getRow(8).values.slice(1,4),['Serie','','Winterserie']);
 // Fill: series with amounts on the second row, empty names, water defaults, a couple match, an expense, a row without form, a water row.
 clear(ws);
@@ -17,11 +17,11 @@ ws.getRow(10).values=row('Serie','Winter finale','Winterserie','17-10-2026','Bin
 ws.getRow(11).values=row('Koppel','Spui koppel 1','','05-04-2026','Spui','',null,null,null,30,10,null,null);ws.getRow(14).values=row('Koppel','','','20-09-2026','Spui','',null,null,null,30,10,null,null);
 ws.getRow(12).values=['Overige uitgave','Inkt/papier',null,null,null,null,null,null,null,null,null,250];
 ws.getRow(13).values=['','Jeugddag',null,null,null,null,null,null,null,null,null,500];
-ws.getCell('D2').value=2435;wb.getWorksheet('Viswateren').getRow(2).values=['Binnenmaas','Parkeerplaats','07:00','08:00','11:30'];
-let plan=P.read(wb);assert.equal(plan.warnings.length,1);assert.match(plan.warnings[0],/Jeugddag/);assert.equal(plan.budget,243500);assert.equal(plan.rows.length,6);assert.equal(plan.rows.find(r=>r.line===14).title,'Koppel Spui');
-let p=P.preview(d,plan);assert(p.items.every(i=>i.action==='new'));assert.equal(p.items[0].row.title,'Winterserie · Binnenmaas');assert.equal(p.items[1].row.title,'Winterserie · Spui');assert.equal(p.items[0].row.location,'Parkeerplaats');assert.equal(p.items[0].row.start,'08:00');assert.equal(p.items[1].row.location,'Clubhuis');assert.equal(p.budget[0].after,243500);
+ws.getCell('D2').value=1000;wb.getWorksheet('Viswateren').getRow(2).values=['Binnenmaas','Parkeerplaats','07:00','08:00','11:30'];
+let plan=P.read(wb);assert.equal(plan.warnings.length,1);assert.match(plan.warnings[0],/Jeugddag/);assert.equal(plan.budget,100000);assert.equal(plan.rows.length,6);assert.equal(plan.rows.find(r=>r.line===14).title,'Koppel Spui');
+let p=P.preview(d,plan);assert(p.items.every(i=>i.action==='new'));assert.equal(p.items[0].row.title,'Winterserie · Binnenmaas');assert.equal(p.items[1].row.title,'Winterserie · Spui');assert.equal(p.items[0].row.location,'Parkeerplaats');assert.equal(p.items[0].row.start,'08:00');assert.equal(p.items[1].row.location,'Clubhuis');assert.equal(p.budget[0].after,100000);
 d=P.apply(d,p,p.items.map(i=>i.row.line));
-const s=C.summary(d,2026);assert.equal(s.budget,243500);assert.equal(s.planned,4000+3000+3000+25000);assert.equal(s.missing,0);assert.equal(d.roosterItems.find(a=>a.datum==='2026-09-20').titel,'Koppel Spui');assert.equal(d.roosterItems.find(a=>a.datum==='2026-09-20').autoTitel,true);
+const s=C.summary(d,2026);assert.equal(s.budget,100000);assert.equal(s.planned,4000+3000+3000+25000);assert.equal(s.missing,0);assert.equal(d.roosterItems.find(a=>a.datum==='2026-09-20').titel,'Koppel Spui');assert.equal(d.roosterItems.find(a=>a.datum==='2026-09-20').autoTitel,true);
 const parent=d.finance.entries.find(e=>e.kind==='series');assert.deepEqual([parent.planned,parent.fee,parent.looseFee,parent.feeAow,parent.looseFeeAow,parent.configured],[4000,2500,1000,1500,800,true]);
 assert.equal(d.roosterItems.filter(a=>a.serieNaam==='Winterserie').length,3);assert.equal(d.finance.entries.find(e=>e.title==='Spui koppel 1').feeBasis,'koppel');assert.equal(W.find(d,'binnenmaas').location,'Parkeerplaats');
 // Roundtrip: existing rows unchanged; unmatched 2026 hints come back as rows needing a date or a link.

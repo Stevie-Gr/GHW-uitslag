@@ -2503,15 +2503,48 @@ function goBack(){
   nav('welcome',false);
 }
 
+// AOW is alleen voor admins: staat in een afgeschermde tabel en hier alleen in het geheugen, nooit in app_state of localStorage.
+let aowSet = null;
+function zonderAow(d){
+  if(!d || !Array.isArray(d.vissers)) return d;
+  return {...d, vissers:d.vissers.map(v=>{ if(!v || typeof v!=='object' || !('aow' in v)) return v; const {aow, ...rest} = v; return rest; })};
+}
+function wisAow(){ aowSet = null; }
+async function laadAow(){
+  if(!cloudClient || !isAdmin) return false;
+  try{
+    const {data,error} = await cloudClient.from('visser_aow').select('visser_id');
+    if(error || !Array.isArray(data)) throw error || new Error('geen gegevens');
+    if(!isAdmin) return false;
+    aowSet = new Set(data.map(r=>r.visser_id));
+    return true;
+  }catch(e){
+    aowSet = null;
+    showAppNotice('De AOW-gegevens konden niet worden geladen. Ververs de pagina voordat je met tarieven werkt.','warn',8000);
+    return false;
+  }
+}
+async function zetAow(id, aan){
+  if(!cloudClient || !isAdmin) throw new Error('Log eerst in.');
+  if(!aowSet) throw new Error('AOW-gegevens zijn niet geladen. Ververs de pagina.');
+  const t = cloudClient.from('visser_aow');
+  const {error} = aan ? await t.upsert({visser_id:id},{onConflict:'visser_id'}) : await t.delete().eq('visser_id',id);
+  if(error) throw new Error('AOW niet opgeslagen: '+(error.message||error));
+  if(aowSet){ if(aan) aowSet.add(id); else aowSet.delete(id); }
+}
 function getData() {
   try {
     const r=localStorage.getItem(SK);
-    if(r) return ensureAdminData(JSON.parse(r));
+    if(r){
+      const d=ensureAdminData(JSON.parse(r));
+      if(isAdmin && aowSet && Array.isArray(d.vissers)) d.vissers.forEach(v=>{ if(aowSet.has(v.id)) v.aow=true; });
+      return d;
+    }
   } catch(e){}
   return ensureAdminData({vissers:[],competities:[],wedstrijden:[],uitslagen:[],visweekEdities:[],roosterItems:[],nieuwsItems:[],admins:[]});
 }
 function saveData(d){
-  localStorage.setItem(SK,JSON.stringify(ensureAdminData(d)));
+  localStorage.setItem(SK,JSON.stringify(zonderAow(ensureAdminData(d))));
   // Tot de server de wijziging bevestigt, geldt hij als "nog niet online" en wordt hij niet overschreven.
   if(isAdmin || adminGeweest) markeerWachtend();
   pushCloud();
@@ -2740,7 +2773,7 @@ function wisWachtend(){
   localStorage.removeItem(SK_WACHTEND);
 }
 function zonderLokaleDelen(d){
-  const p = {...(d||{})};
+  const p = {...zonderAow(d||{})};
   delete p.finance;
   delete p.admins;
   return p;
@@ -2828,6 +2861,7 @@ function planCloudOpnieuw(){
   cloudOpnieuwTimer = setTimeout(()=>{ cloudOpnieuwTimer = null; if(isAdmin && wachtendeVersie()!=null) pushCloud(); }, 20000);
 }
 function zetUitgelogd(melding){
+  wisAow();
   isAdmin=false;
   currentAdmin=null;
   updateAdminUi();
@@ -2869,7 +2903,7 @@ async function laadCloud(){
     if(!cloudLeeg){
       // Financiën staan alleen lokaal: de eigen lokale financiën blijven behouden.
       const lokaal = JSON.parse(localStorage.getItem(SK)||'{}');
-      const nieuw = {...data.data};
+      const nieuw = {...zonderAow(data.data)};
       if(lokaal.finance) nieuw.finance = lokaal.finance; else delete nieuw.finance;
       localStorage.setItem(SK, JSON.stringify(nieuw));
       bewaarBasis(data.data);
@@ -2987,6 +3021,16 @@ async function verhuisNieuwsFotos(){
   d.nieuwsItems.forEach(n=>{ const u=nieuweUrls[n.id]; if(u && n.foto===u.van) n.foto=u.naar; });
   saveData(d);
 }
+function ruimLokaleAowOp(){
+  for(const k of [SK, SK_BASIS]){
+    try{
+      const r = localStorage.getItem(k);
+      if(!r || !r.includes('"aow"')) continue;
+      localStorage.setItem(k, JSON.stringify(zonderAow(JSON.parse(r))));
+    }catch(e){}
+  }
+}
+ruimLokaleAowOp();
 async function startCloud(){
   if(!cloudClient) return;
   try{
@@ -3038,6 +3082,7 @@ async function activeerAdminSessie(session){
   isAdmin=true;
   adminGeweest=true;
   currentAdmin={id:session.user.id, naam:data.naam, rol:data.rol};
+  await laadAow();
   return true;
 }
 async function checkPin(){
@@ -3073,6 +3118,7 @@ async function checkPin(){
 async function doLogout(){
   const wachtend = wachtendeVersie()!=null;
   if(wachtend && !confirm('Er is nog een wijziging die niet online is opgeslagen.\n\nToch uitloggen? Die wijziging gaat dan verloren.')) return;
+  wisAow();
   isAdmin=false;
   adminGeweest=false;
   currentAdmin=null;
@@ -8659,6 +8705,7 @@ function maakBackupMetadata(data){
 }
 
 function exporteerBackup(){
+  if(isAdmin && !aowSet){ alert('AOW-gegevens zijn niet geladen, de backup zou onvolledig zijn. Ververs de pagina en probeer opnieuw.'); return; }
   const d = getData();
   const meta = maakBackupMetadata(d);
   const stamp = meta.gemaaktOp.slice(0,16).replace('T','_').replace(/:/g,'-');
@@ -8831,19 +8878,62 @@ function toonBackupPreview(state){
     </div>`;
 }
 
-function bevestigHerstel(){
-  try {
-    if(!pendingBackupState || !isGeldigeBackup(pendingBackupState.data)) throw new Error('Geen geldige backup geladen');
-    saveData(pendingBackupState.data);
+let herstelBezig = false;
+function herstelFout(tekst, kop='Herstel niet uitgevoerd.'){
+  alert(kop + '\n\n' + tekst);
+  return false;
+}
+// Zet een backup terug. Gegevens en AOW gaan in een transactie naar de server; pas na bevestiging
+// verandert er iets op dit apparaat. Geeft alleen true als de backup echt is opgeslagen.
+async function bevestigHerstel(){
+  if(herstelBezig) return false;
+  const NIETS = ' Er is niets gewijzigd.';
+  if(!pendingBackupState || !isGeldigeBackup(pendingBackupState.data)) return herstelFout('Er is geen geldig backupbestand geladen.' + NIETS);
+  if(!cloudClient || !isAdmin || cloudVersion==null) return herstelFout('Er is geen verbinding met de online opslag of je bent niet ingelogd.' + NIETS);
+  if(!aowSet) return herstelFout('De AOW-gegevens zijn niet geladen. Ververs de pagina en probeer opnieuw.' + NIETS);
+  if(cloudBezig || cloudConflict || wachtendeVersie()!=null) return herstelFout('Er staat nog een wijziging die niet online is opgeslagen. Wacht tot die is opgeslagen en probeer opnieuw.' + NIETS);
+  herstelBezig = true;
+  cloudBezig = true;
+  try{
+    const data = ensureAdminData(JSON.parse(JSON.stringify(pendingBackupState.data)));
+    const payload = zonderLokaleDelen(data);
+    const metAow = data.vissers.some(v=>v && 'aow' in v);
+    const aowIds = metAow ? data.vissers.filter(v=>v && v.aow===true && v.id!=null).map(v=>String(v.id)) : null;
+    const verwacht = cloudVersion;
+    let versie = null, error = null;
+    try{
+      ({data:versie, error} = await cloudClient.rpc('herstel_backup',{expected_version:verwacht, new_data:payload, aow_ids:aowIds}));
+    }catch(e){ error = e; }
+    if(error){
+      const msg = String(error.message||'');
+      if(error.code==='42501' || /permission denied|jwt/i.test(msg)) return herstelFout('Je sessie is verlopen of je bent geen hoofdbeheerder. Log opnieuw in en probeer het nog eens.' + NIETS);
+      if(error.code==='40001' || /conflict/i.test(msg)) return herstelFout('Een andere admin heeft intussen wijzigingen opgeslagen. Ververs de pagina, controleer de gegevens en probeer opnieuw.' + NIETS);
+      // Onbekende fout, bijv. verbinding weg: het antwoord kan verloren zijn terwijl de server al klaar was.
+      let online = null;
+      try{
+        const r = await cloudClient.from('app_state').select('data,version').eq('id',1).maybeSingle();
+        if(!r.error) online = r.data;
+      }catch(e){}
+      if(!online) return herstelFout('De verbinding viel weg. Het is niet zeker of de backup is teruggezet. Controleer je internet, ververs de pagina en kijk eerst of de gegevens kloppen. Je backupbestand blijft bruikbaar.', 'Resultaat van het herstel is onbekend.');
+      if(Number(online.version)===Number(verwacht)) return herstelFout('Opslaan is niet gelukt (' + (msg||'onbekende fout') + '). Probeer het later opnieuw.' + NIETS);
+      if(vasteJson(zonderLokaleDelen(online.data))!==vasteJson(payload)) return herstelFout('De online gegevens zijn intussen veranderd. Ververs de pagina en controleer de gegevens voordat je opnieuw probeert.', 'Resultaat van het herstel is onbekend.');
+      versie = online.version;
+    }
+    cloudVersion = versie;
+    if(aowIds) aowSet = new Set(aowIds);
+    localStorage.setItem(SK, JSON.stringify(zonderAow(data)));
+    bewaarBasis(payload);
+    wisWachtend();
+    toonCloudStatus('ok');
     pendingBackupState = null;
     renderBackup();
-    const banner = document.createElement('div');
-    banner.style.cssText='position:fixed;top:70px;right:28px;background:var(--g);color:#fff;padding:14px 22px;border-radius:10px;font-family:var(--font);font-size:16px;font-weight:700;z-index:999;box-shadow:0 4px 20px rgba(0,0,0,.4)';
-    banner.textContent='Import gelukt. Je werkt nu met de geïmporteerde versie.';
-    document.body.appendChild(banner);
-    setTimeout(()=>banner.remove(), 3000);
-  } catch(e) {
-    alert('Herstel mislukt.');
+    alert('Backup teruggezet en online opgeslagen.');
+    return true;
+  }catch(e){
+    return herstelFout('Onverwachte fout: ' + (e && e.message || e) + '. Ververs de pagina en controleer de gegevens. Je backupbestand blijft bruikbaar.', 'Resultaat van het herstel is onbekend.');
+  }finally{
+    herstelBezig = false;
+    cloudBezig = false;
   }
 }
 
@@ -12052,7 +12142,7 @@ startCloud();
 <script src="./lib/finance-series.js"></script>
 <script src="./lib/finance-waters.js"></script>
 <script src="./lib/finance-plan.js"></script>
-<script src="./lib/finance-begroting-2026.js"></script>
+
 <script src="./lib/finance.js"></script>
 <script src="./lib/finance-agenda.js"></script>
 </body>
