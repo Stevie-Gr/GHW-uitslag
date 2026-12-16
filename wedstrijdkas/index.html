@@ -140,7 +140,8 @@ function visappPosten(v,y){
  const t=v.tarief.find(x=>x.serie_id===c.id),deel=v.deelname.filter(x=>x.serie_id===c.id)
  const vast=deel.filter(x=>x.keuze==='series'),vastIds=new Set(vast.map(x=>x.visser_id))
  const w=c.wedstrijdenTotaal||t?.wedstrijden_totaal||ws.length
- const r={bron:'serie:'+c.id,type:'Wedstrijd',kind:'Serie',name:c.naam,d:ws[0].datum,counts:true,w,
+ const geenAdmin=!t&&!deel.length&&!v.los.some(p=>p.serie_id===c.id)
+ const r={geenAdmin,bron:'serie:'+c.id,type:'Wedstrijd',kind:'Serie',name:c.naam,d:ws[0].datum,counts:true,w,
  f:vast.filter(x=>!aow.has(x.visser_id)).length,a:vast.filter(x=>aow.has(x.visser_id)).length,
  t:t?t.loose_fee/100:3.5,u:t?t.loose_fee_aow/100:3,fixedRate:t?t.fee/100:round(w*3.5),fixedAow:t?t.fee_aow/100:round(w*3),
  fixedRateManual:true,fixedAowManual:true,vastBetaald:vast.filter(x=>x.betaald).map(x=>x.visser_id),g:t?t.club/100:0,p:'',e:'',l:0,b:0,checked:false,unassigned:{l:0,b:0},rounds:[],debts:[]}
@@ -173,6 +174,8 @@ function visappPosten(v,y){
 }
 function visappMerge(r,n){
  // Afgehandeld: alleen de betaalstatus volgt VISAPP. Open: ook aantallen en deelnemers.
+ // Serie zonder betalingsadministratie in VISAPP: opkomst zegt niets over betalen, kas blijft leidend.
+ if(n.geenAdmin)return
  if(r.checked){
  if(r.kind!=='Serie')return
  r.debts??=[]
@@ -210,7 +213,7 @@ async function visappDialoog(){
  const doelen=keuzes.filter(x=>x[1]!=='nieuw').map(x=>x[1])
  if(new Set(doelen).size<doelen.length)return alert('Je hebt twee VISAPP-wedstrijden aan dezelfde post gekoppeld. Kies per post één wedstrijd.')
  for(const [n,a] of keuzes){
- if(a==='nieuw')R.push({id:crypto.randomUUID(),...n})
+ if(a==='nieuw'){const {geenAdmin,...p}=n;if(geenAdmin)p.debts=[];R.push({id:crypto.randomUUID(),...p})}
  else{const r=R[+a];r.bron=n.bron;if(!r.checked&&r.kind!=='Serie'&&n.n>0&&(r.n===''||r.n==null))r.n=n.n}
  }
  save()
